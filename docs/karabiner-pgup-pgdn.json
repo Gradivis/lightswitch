@@ -1,0 +1,26 @@
+{
+  "title": "LightSwitch: PgUp and PgDn cycle the Razer's LED modes",
+  "rules": [
+    {
+      "description": "LightSwitch: Razer PgUp = previous LED mode, PgDn = next LED mode",
+      "manipulators": [
+        {
+          "type": "basic",
+          "from": { "key_code": "page_up", "modifiers": { "optional": ["caps_lock"] } },
+          "to": [{ "shell_command": "open -g -a /Applications/LightSwitch.app lightswitch://prev" }],
+          "conditions": [
+            { "type": "device_if", "identifiers": [{ "vendor_id": 5426, "product_id": 552 }] }
+          ]
+        },
+        {
+          "type": "basic",
+          "from": { "key_code": "page_down", "modifiers": { "optional": ["caps_lock"] } },
+          "to": [{ "shell_command": "open -g -a /Applications/LightSwitch.app lightswitch://next" }],
+          "conditions": [
+            { "type": "device_if", "identifiers": [{ "vendor_id": 5426, "product_id": 552 }] }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: starts LightSwitch at login. Replace APP_PATH with where the app lives (usually /Applications),
+     e.g. sed 's|APP_PATH|/Applications|' launchd/lightswitch.plist > ~/Library/LaunchAgents/lightswitch.plist
+     The app runs `lightswitch-ctl restore` at launch and again after every wake. It launches the app rather than
+     lightswitch-ctl so the Input Monitoring grant stays with LightSwitch.app (a process launchd starts directly
+     would need its own grant, for the Python interpreter). -->
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>lightswitch</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>APP_PATH/LightSwitch.app/Contents/MacOS/LightSwitch</string>
+	</array>
+	<key>RunAtLoad</key><true/>
+	<key>KeepAlive</key><false/>
+	<key>LimitLoadToSessionType</key><string>Aqua</string>
+	<key>ProcessType</key><string>Interactive</string>
+</dict>
+</plist>

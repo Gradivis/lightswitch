@@ -1,0 +1,12 @@
+{
+  "url": "http://homeassistant.local:8123",
+  "keychain": {
+    "service": "lightswitch-homeassistant",
+    "account": "your-mac-username"
+  },
+  "lights": {
+    "light.example_colour_bulb": "Desk bulb",
+    "light.example_string_lights": "String lights"
+  },
+  "discover": true
+}

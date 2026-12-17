@@ -1,0 +1,13 @@
+#!/bin/bash
+# Runs lightswitch.ctl with the LightSwitch venv. Works from the repo, from the app bundle
+# (Contents/Resources/bin) and through a symlink.
+here="$(dirname "$(readlink -f "$0")")"
+python="$HOME/Library/Application Support/LightSwitch/venv/bin/python"
+if [ ! -x "$python" ]; then
+    echo "No LightSwitch venv; run scripts/setup-venv.sh from the lightswitch repo." >&2
+    exit 1
+fi
+cd "$here/.." || exit 1
+# No .pyc files: inside the signed app bundle they would break its code seal, and with it the Input Monitoring grant.
+export PYTHONDONTWRITEBYTECODE=1
+exec "$python" -B -m lightswitch.ctl "$@"
