@@ -51,15 +51,42 @@ driver layer is pluggable, so other LED devices can be added.
 
 ## Status
 
-Version 1.0.1. Only the **Razer BlackWidow Elite** (USB 1532:0228) is supported and tested. Other Razer boards
-are untested: they may need a different product id, matrix size or key map. The key map is for the
-BlackWidow Elite **ANSI** layout. Apple silicon only for now (the build targets arm64). Home Assistant lights are
+Version 1.0.1. Only the **Razer BlackWidow Elite** (USB 1532:0228) is hand-checked. The other models in the
+table below are listed as experimental. The key map is for the BlackWidow Elite **ANSI** layout. Apple silicon only for now (the build targets arm64). Home Assistant lights are
 driven through Home Assistant's REST API, so any `light.` entity works; written for Govee bulbs and Tapo string lights.
+
+### Supported models
+
+All are 6x22 extended-matrix boards and reuse the Elite key map. Experimental entries print
+"experimental, untested on this model" on stderr when selected (and in `lightswitch-ctl probe`); their
+transaction id and HID interface are assumed from the Elite.
+
+| Model | USB id | Status |
+|---|---|---|
+| BlackWidow Elite | 1532:0228 | tested |
+| BlackWidow V3 | 1532:024E | experimental |
+| BlackWidow V3 Pro (wired) | 1532:025A | experimental |
+| BlackWidow V3 Pro (wireless) | 1532:025C | experimental |
+| BlackWidow V4X | 1532:0293 | experimental |
+| BlackWidow Chroma V2 | 1532:0221 | experimental |
+| BlackWidow 2019 | 1532:0241 | experimental |
+| BlackWidow Essential | 1532:0237 | experimental |
+| Huntsman | 1532:0227 | experimental |
+| Huntsman V2 | 1532:026C | experimental |
+| Huntsman V3 Pro | 1532:02A6 | experimental |
+| Ornata Chroma | 1532:021F | experimental |
+| Ornata Chroma (alt) | 1532:021E | experimental |
+| Ornata V2 | 1532:025D | experimental |
+| Cynosa Chroma | 1532:022A | experimental |
+| Cynosa Chroma Pro | 1532:022C | experimental |
+| Cynosa V2 | 1532:025E | experimental |
+
+Verified support for more models unlocks as people lend hardware; see the project's support board.
 
 ## Requirements
 
 - macOS 14 or later, on Apple silicon
-- A Razer BlackWidow Elite, connected by USB
+- A Razer BlackWidow Elite (or an experimental model above), connected by USB
 - Xcode command-line tools (`xcode-select --install`), for `swiftc` and `codesign`
 - Python 3 from Homebrew (`brew install python`), plus `hidapi`, which `scripts/setup-venv.sh` installs into its own venv
 - Razer Synapse is not needed. Quit any other app that drives the keyboard's lighting.
@@ -228,6 +255,16 @@ the first launch.
    `<NAME>:<id>`, and `apply`, `off`, `colour`, `brightness` and `lights()` in place of `run` (see
    `lightswitch/drivers/__init__.py` and `homeassistant.py`). The menu gives each light from `lights()` a page.
    A new stateful device needs its own page in `MenuContent.swift`, as the keyboard has.
+
+### Adding a Razer model
+
+Razer keyboards are table-driven: add a `Device(...)` entry to `DEVICES` in `lightswitch/drivers/razer.py` (name,
+PID, rows, columns, transaction id, key layout, HID interface, `proto="ext"`) with `status="experimental"` and a
+`verified` note saying what is assumed.
+Take the protocol facts from OpenRazer's documentation, never its code. Run `lightswitch-ctl probe` with the
+keyboard attached: it prints the detected PIDs and the matching entry, and sends only a brightness command. Set
+`LIGHTSWITCH_RAZER_PID` to force one model when several are plugged in. Move the entry to `"tested"` only after
+the colours and key positions have been checked by hand on the real keyboard.
 
 ## Credits
 

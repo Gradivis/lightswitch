@@ -7,6 +7,7 @@
     lightswitch-ctl next|prev [--device NAME]     step to the next or previous mode (dial order, wraps)
     lightswitch-ctl delay <seconds>               how long a pressed key takes to fade back (1 to 5 s)
     lightswitch-ctl colour next|prev|<index>      the solid mode's colour (palette order, wraps)
+    lightswitch-ctl probe                         Razer: detected PID and table entry; sends only a brightness command
     lightswitch-ctl run <device> <mode>           internal: the mode loop itself (what `mode` launches)
 
     lightswitch-ctl lights [--json]               Home Assistant lights and their live state (ha.json)
@@ -335,6 +336,10 @@ def cmd_run(device, mode):
     DRIVERS[device].run(canonical(device, mode), settings)
 
 
+def cmd_probe():
+    DRIVERS["razer"].probe()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="lightswitch-ctl")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -355,6 +360,7 @@ def main(argv=None):
     b = sub.add_parser("brightness")
     b.add_argument("percent", type=float)
     b.add_argument("--device", required=True)
+    sub.add_parser("probe")
     r = sub.add_parser("run")
     r.add_argument("device", choices=list(STATEFUL))
     r.add_argument("mode")
@@ -376,6 +382,8 @@ def main(argv=None):
             cmd_colour(a.choice, a.device)
         elif a.cmd == "restore":
             cmd_restore()
+        elif a.cmd == "probe":
+            cmd_probe()
         elif a.cmd == "run":
             cmd_run(a.device, a.mode)
         elif a.json:

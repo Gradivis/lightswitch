@@ -19,6 +19,89 @@ class RazerTests(unittest.TestCase):
             crc ^= x
         self.assertEqual(p[88], crc)
 
+    def test_elite_aliases_match_the_table(self):
+        d = razer.DEVICES[0x0228]
+        self.assertEqual((d.rows, d.cols, d.txn, d.iface, d.status, d.proto), (6, 22, 0x3F, 2, "tested", "ext"))
+        self.assertIs(razer.MAP, d.layout)
+        self.assertEqual((razer.ROWS, razer.COLS, razer.TXN, razer.PID), (6, 22, 0x3F, 0x0228))
+
+    def test_packet_uses_the_devices_transaction_id(self):
+        other = razer.Device("Other", 0x9999, 6, 22, 0x1F, {}, 0, "experimental")
+        self.assertEqual(razer.packet(0x0F, 0x04, [1], other)[1], 0x1F)
+
+    def test_frames_follow_the_device_size(self):
+        small = razer.Device("Small", 0x9999, 2, 5, 0x3F, {}, 0, "experimental")
+        self.assertEqual((len(razer.base_solid(0, small)), len(razer.base_wave(0, small)[0])), (2, 5))
+        self.assertEqual(len(razer.base_static(device=small)[1]), 5)
+        sent = []
+        handle = mock.Mock(send_feature_report=sent.append)
+        razer.send_frame(handle, razer.base_solid(0, small), True, small)
+        self.assertEqual(len(sent), 3)
+        self.assertEqual(sent[0][1 + 8 + 4], 4)
+
+    def info(self, pid, iface, path=b"p"):
+        return {"product_id": pid, "interface_number": iface, "path": path}
+
+    def test_choose_matches_pid_and_interface(self):
+        found = [self.info(0x0228, 0, b"a"), self.info(0x0228, 2, b"b")]
+        device, info, note = razer.choose(found)
+        self.assertEqual((device.pid, info["path"], note), (0x0228, b"b", ""))
+
+    def test_choose_unknown_pid_names_it(self):
+        with self.assertRaises(RuntimeError) as e:
+            razer.choose([self.info(0x0abc, 0)])
+        self.assertIn("0x0abc", str(e.exception))
+        self.assertIn("unsupported", str(e.exception))
+
+    def test_every_entry_fits_its_matrix(self):
+        for d in razer.DEVICES.values():
+            self.assertEqual((d.rows, d.cols, d.proto), (6, 22, "ext"), d.name)
+            self.assertIn(d.status, ("tested", "experimental"))
+            self.assertTrue(all(0 <= r < d.rows and 0 <= c < d.cols for r, c in d.layout.values()), d.name)
+            self.assertEqual(len(razer.base_solid(0, d)), d.rows)
+
+    def test_siblings_are_experimental_and_elite_unchanged(self):
+        self.assertEqual(len(razer.DEVICES), 17)
+        self.assertEqual([d.pid for d in razer.DEVICES.values() if d.status == "tested"], [0x0228])
+        self.assertNotIn(0x028A, razer.DEVICES)
+        for d in razer.DEVICES.values():
+            if d.pid != 0x0228:
+                self.assertEqual((d.status, d.txn, d.iface), ("experimental", 0x3F, 2), d.name)
+                self.assertTrue(d.verified, d.name)
+        elite = razer.DEVICES[0x0228]
+        self.assertEqual((elite.name, elite.txn, elite.iface, elite.status), ("BlackWidow Elite", 0x3F, 2, "tested"))
+
+    def test_experimental_warning(self):
+        import io
+        out = io.StringIO()
+        razer.warn_if_experimental(razer.DEVICES[0x024E], out)
+        self.assertIn("experimental, untested on this model", out.getvalue())
+        out = io.StringIO()
+        razer.warn_if_experimental(razer.DEVICES[0x0228], out)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_choose_prefers_tested_over_experimental(self):
+        found = [self.info(0x024E, 2), self.info(0x0228, 2)]
+        self.assertEqual(razer.choose(found)[0].pid, 0x0228)
+        self.assertEqual(razer.choose(found, "0x24e")[0].pid, 0x024E)
+
+    def test_choose_none_found(self):
+        with self.assertRaises(RuntimeError):
+            razer.choose([])
+
+    def test_choose_override_and_several_devices(self):
+        experimental = razer.Device("Exp", 0x0300, 6, 22, 0x3F, {}, 1, "experimental")
+        with mock.patch.dict(razer.DEVICES, {0x0300: experimental}):
+            found = [self.info(0x0300, 1), self.info(0x0228, 2)]
+            device, _, note = razer.choose(found)
+            self.assertEqual(device.pid, 0x0228)
+            self.assertIn("Several", note)
+            self.assertEqual(razer.choose(found, "0x300")[0].pid, 0x0300)
+        with self.assertRaises(RuntimeError):
+            razer.choose([self.info(0x0228, 2)], "0x300")
+        with self.assertRaises(RuntimeError):
+            razer.choose(found, "nonsense")
+
     def test_every_mode_has_a_preset(self):
         self.assertEqual(set(razer.MODES), set(razer.PRESETS))
 
