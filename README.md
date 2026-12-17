@@ -1,5 +1,7 @@
 # LightSwitch
 
+Free and MIT licensed. If it is useful, you can tip for developing it: https://ko-fi.com/dinidh
+
 A small macOS menu-bar app for keyboard lighting. Pick a lighting mode for a **Razer BlackWidow Elite** from an
 iPod-style click wheel in the menu bar. Optionally, keys glow when you press them, which is handy for catching typos as
 you make them. Lights in **Home Assistant** (colour bulbs, string lights) get a page each, on the same wheel. The
