@@ -6,7 +6,9 @@
     lightswitch-ctl restore                       start each device's last mode again (login, wake)
     lightswitch-ctl next|prev [--device NAME]     step to the next or previous mode (dial order, wraps)
     lightswitch-ctl delay <seconds>               how long a pressed key takes to fade back (1 to 5 s)
-    lightswitch-ctl colour next|prev|<index>      the solid mode's colour (palette order, wraps)
+    lightswitch-ctl colour next|prev|<index>      the solid mode's base (palette, then rainbow, then dark; wraps)
+    lightswitch-ctl saturation <percent>          colour strength of every mode's base, 0 (white) to 100
+    lightswitch-ctl glitch on|off|toggle          key presses flicker neon colours before fading
     lightswitch-ctl probe                         Razer: detected PID and table entry; sends only a brightness command
     lightswitch-ctl run <device> <mode>           internal: the mode loop itself (what `mode` launches)
 
@@ -51,9 +53,21 @@ def live(name):
 def load_state():
     try:
         with open(STATE) as f:
-            return json.load(f)
+            state = json.load(f)
     except (OSError, ValueError):
         return {}
+    return migrated(state) if isinstance(state, dict) else {}
+
+
+def migrated(state):
+    """Old mode names that also chose a look (razer `touchtype`, now solid on the rainbow base) as the
+    mode and colour they mean now."""
+    for device, driver in STATEFUL.items():
+        colour = getattr(driver, "PRESET_COLOURS", {}).get(state.get(device))
+        if colour is not None:
+            state[device] = canonical(device, state[device])
+            state["colour"] = colour
+    return state
 
 
 def save_state(state):
@@ -136,6 +150,13 @@ def clamp_delay(seconds):
     return min(DELAY_MAX, max(DELAY_MIN, float(seconds)))
 
 
+def clamp_saturation(percent):
+    value = float(percent)
+    if value != value:   # NaN
+        raise ValueError(percent)
+    return min(100.0, max(0.0, value))
+
+
 def settings():
     """The shared glow settings from state.json, sanitised."""
     state = load_state()
@@ -143,9 +164,15 @@ def settings():
         delay = clamp_delay(state.get("delay", DELAY_DEFAULT))
     except (TypeError, ValueError):
         delay = DELAY_DEFAULT
+    saturation = state.get("saturation", 100)
+    try:
+        saturation = 100.0 if isinstance(saturation, bool) else clamp_saturation(saturation)
+    except (TypeError, ValueError):
+        saturation = 100.0
     colour = state.get("colour", 0)
-    return {"delay": delay, "colour": colour if isinstance(colour, int) else 0,
-            "swap_command_option": state.get("swap_command_option") is True}
+    return {"delay": delay, "colour": colour if isinstance(colour, int) and not isinstance(colour, bool) else 0,
+            "swap_command_option": state.get("swap_command_option") is True,
+            "glitch": state.get("glitch") is True, "saturation": saturation}
 
 
 def poke():
@@ -164,23 +191,43 @@ def cmd_delay(seconds):
     print(f"delay: {state['delay']:.1f} s")
 
 
+def cmd_saturation(percent):
+    state = load_state()
+    try:
+        state["saturation"] = clamp_saturation(percent)
+    except ValueError:
+        raise SystemExit("saturation takes a percentage, 0 to 100")
+    save_state(state)
+    poke()
+    print(f"saturation: {state['saturation']:.0f}%")
+
+
+def cmd_glitch(choice):
+    state = load_state()
+    state["glitch"] = {"on": True, "off": False, "toggle": state.get("glitch") is not True}[choice]
+    save_state(state)
+    poke()
+    print(f"glitch: {'on' if state['glitch'] else 'off'}")
+
+
 def cmd_colour(choice, device):
     if live(device):
         driver, light = live(device)
         return print(f"{device}: colour {driver.colour(light, choice)}")
     if device not in STATEFUL:
         raise SystemExit(f"Unknown device {device!r}")
-    palette = getattr(DRIVERS[device], "PALETTE", ())
-    if not palette:
+    driver = DRIVERS[device]
+    count = getattr(driver, "COLOURS", len(getattr(driver, "PALETTE", ())))
+    if not count:
         raise SystemExit(f"{device} has no colour palette")
-    current = settings()["colour"] % len(palette)
+    current = settings()["colour"] % count
     steps = {"next": current + 1, "prev": current - 1}
     try:
         index = steps[choice] if choice in steps else int(choice)
     except ValueError:
-        raise SystemExit(f"colour takes next, prev or an index 0..{len(palette) - 1}")
+        raise SystemExit(f"colour takes next, prev or an index 0..{count - 1}")
     state = load_state()
-    state["colour"] = index % len(palette)
+    state["colour"] = index % count
     save_state(state)
     poke()
     print(f"colour: {state['colour']}")
@@ -231,10 +278,14 @@ def cmd_mode(mode, name):
         driver, light = live(name)
         driver.apply(light, mode, settings)
         return print(f"{name}: {mode}")
+    named = mode
     device, mode = device_for(mode, name)
     state = load_state()
     previous = canonical(device, state.get(device))
     state[device] = mode
+    preset = getattr(DRIVERS[device], "PRESET_COLOURS", {}).get(named)
+    if preset is not None:
+        state["colour"] = preset
     save_state(state)
     if not direct():
         return route(f"{device}: {mode}")
@@ -308,6 +359,7 @@ def status():
         running = running_pid(device) is not None
         report[device] = {"mode": mode, "running": running, "modes": list(driver.MODES), **shared,
                           "palette": ["#%02x%02x%02x" % rgb for rgb in getattr(driver, "PALETTE", ())],
+                          "colours": getattr(driver, "COLOURS", len(getattr(driver, "PALETTE", ()))),
                           "error": last_error(device) if mode in driver.MODES and not running else None}
     return report
 
@@ -354,6 +406,8 @@ def main(argv=None):
     for name in ("next", "prev"):
         sub.add_parser(name).add_argument("--device", default=next(iter(STATEFUL)), choices=list(STATEFUL))
     sub.add_parser("delay").add_argument("seconds", type=float)
+    sub.add_parser("glitch").add_argument("choice", choices=["on", "off", "toggle"])
+    sub.add_parser("saturation").add_argument("percent")
     c = sub.add_parser("colour")
     c.add_argument("choice")
     c.add_argument("--device", default=next(iter(STATEFUL)))
@@ -378,6 +432,10 @@ def main(argv=None):
             cmd_mode(stepped(a.device, 1 if a.cmd == "next" else -1), a.device)
         elif a.cmd == "delay":
             cmd_delay(a.seconds)
+        elif a.cmd == "glitch":
+            cmd_glitch(a.choice)
+        elif a.cmd == "saturation":
+            cmd_saturation(a.percent)
         elif a.cmd == "colour":
             cmd_colour(a.choice, a.device)
         elif a.cmd == "restore":

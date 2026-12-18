@@ -1,4 +1,5 @@
 import os
+import random
 import tempfile
 import unittest
 from unittest import mock
@@ -113,7 +114,32 @@ class RazerTests(unittest.TestCase):
             self.assertIn(255, rgb)
             self.assertIn(0, rgb)
         self.assertEqual(razer.PALETTE[8], (255, 255, 255))
-        self.assertEqual(razer.base_solid(len(razer.PALETTE)), razer.base_solid(0))
+        self.assertEqual(razer.base_solid(razer.COLOURS), razer.base_solid(0))
+
+    def test_touch_type_bases_are_palette_then_rainbow_then_dark(self):
+        self.assertEqual((razer.RAINBOW, razer.DARK, razer.COLOURS), (9, 10, 11))
+        self.assertEqual(razer.base_solid(razer.RAINBOW), razer.base_static())
+        dark = razer.anchored(razer.base_solid(razer.DARK))
+        r, c = razer.TEAL_KEY
+        self.assertEqual(dark[r][c], razer.TEAL)
+        self.assertEqual(dark[0][0], (0, 0, 0))
+        self.assertEqual(razer.glow(dark, {(2, 5): 0.0}, razer.ATTACK)[2][5], razer.WHITE)
+        self.assertEqual(razer.MODES, ("solid", "random", "wave", "organic"))
+        self.assertEqual(razer.ALIASES["touchtype"], "solid")
+        self.assertEqual(razer.PRESET_COLOURS, {"touchtype": razer.RAINBOW})
+
+    def test_saturation_scales_base_colours(self):
+        wave = razer.base_wave(0.7)
+        self.assertIs(razer.saturated(wave, 100), wave)
+        washed = razer.saturated(wave, 0)
+        self.assertEqual({px for row in washed for px in row}, {razer.WHITE})
+        half = razer.saturated(razer.base_solid(0), 50)[0][0]
+        self.assertEqual(half, (255, 128, 128))
+        self.assertEqual(razer.saturated(razer.base_solid(8), 0)[0][0], razer.WHITE)
+        self.assertEqual(razer.saturated(razer.base_solid(razer.DARK), 0)[0][0], (0, 0, 0))
+        frame = razer.anchored(washed)
+        self.assertEqual(frame[razer.TEAL_KEY[0]][razer.TEAL_KEY[1]], razer.TEAL)
+        self.assertEqual(frame[razer.WIN_KEY[0]][razer.WIN_KEY[1]], razer.WIN_WHITE)
 
     def test_white_base_glows_red_others_white(self):
         self.assertEqual(razer.flash_colour(razer.PALETTE[8]), (255, 0, 0))
@@ -144,6 +170,87 @@ class RazerTests(unittest.TestCase):
         self.assertNotEqual(lit, (255, 255, 255))
         self.assertEqual(razer.glow(base, {(1, 1): 0.0}, half_way, fade=1.0)[1][1], base[1][1])
 
+    def test_every_mode_glows_on_key_press(self):
+        self.assertTrue(all(overlay in ("flash", "random") for _, overlay in razer.PRESETS.values()))
+
+    def test_function_row_media_and_menu_keys_are_mapped(self):
+        f_cols = range(3, 15)
+        sysdefined = {k: v for k, v in razer.MAP.items() if k >= razer.SYSDEFINED}
+        self.assertEqual({c for r, c in sysdefined.values()} | {razer.MAP[160][1], razer.MAP[131][1]}, set(f_cols))
+        self.assertEqual(razer.MAP[razer.SYSDEFINED + 16], (0, 10))   # play -> F8
+        self.assertEqual(razer.MAP[110], (5, 13))
+        self.assertEqual(razer.MAP[10], razer.MAP[50])
+
+    def test_left_alt_rests_teal_in_every_base(self):
+        r, c = razer.TEAL_KEY
+        self.assertEqual(razer.TEAL_KEY, razer.MAP[58])
+        bases = [razer.base_static(), razer.base_wave(1.3), razer.base_organic(2.7)]
+        bases += [razer.base_solid(i) for i in range(razer.COLOURS)]
+        for base in bases:
+            frame = razer.anchored(base)
+            self.assertEqual(frame[r][c], razer.TEAL)
+            self.assertEqual(frame[0][0], base[0][0])
+        self.assertNotEqual(razer.base_solid(0)[r][c], razer.TEAL)
+
+    def test_win_key_is_light_yellow_only_on_white(self):
+        r, c = razer.WIN_KEY
+        self.assertEqual(razer.anchored(razer.base_solid(8))[r][c], razer.WIN_WHITE)
+        self.assertEqual(razer.anchored(razer.base_solid(5))[r][c], razer.base_solid(5)[r][c])
+
+    def test_teal_key_glows_white_and_fades_back_to_teal(self):
+        for i in (0, 8):   # red board and white board
+            base = razer.anchored(razer.base_solid(i))
+            pressed = {razer.TEAL_KEY: 0.0}
+            r, c = razer.TEAL_KEY
+            self.assertEqual(razer.glow(base, pressed, razer.ATTACK)[r][c], (255, 255, 255))
+            self.assertEqual(razer.glow(base, pressed, razer.ATTACK + razer.FADE)[r][c], razer.TEAL)
+
+    def test_glitch_colours_are_neon_not_primaries(self):
+        self.assertEqual(set(razer.GLITCH), {(255, 20, 147), (0, 240, 255), (57, 255, 20), razer.VIOLET})
+        for primary in ((255, 0, 0), (0, 255, 0), (0, 0, 255)):
+            self.assertNotIn(primary, razer.GLITCH)
+
+    def test_glitch_sequence_is_seeded_neon_with_one_violet_flash(self):
+        for seed in range(50):
+            a = razer.glitch_sequence(random.Random(seed))
+            self.assertEqual(a, razer.glitch_sequence(random.Random(seed)))
+            self.assertEqual(len(a), razer.GLITCH_STEPS)
+            self.assertTrue(set(a) <= set(razer.GLITCH))
+            self.assertEqual(a.count(razer.VIOLET), 1)
+            self.assertNotEqual(a[-1], razer.VIOLET)
+            self.assertTrue(all(x != y for x, y in zip(a, a[1:])))
+
+    def test_glitch_glow_flickers_neon_then_fades_to_base(self):
+        base = razer.anchored(razer.base_wave(0.3))
+        pos = (2, 5)
+        sequence = razer.glitch_sequence(random.Random(3))
+        pressed, flickers = {pos: 0.0}, {pos: sequence}
+        step = razer.glitch_step(2.0)
+        lead = razer.GLITCH_STEPS * step
+        for i, colour in enumerate(sequence):
+            self.assertEqual(razer.glow(base, pressed, (i + 0.5) * step, 2.0, flickers=flickers)[2][5], colour)
+        settled = razer.glow(base, pressed, lead + 0.001, 2.0, flickers=flickers)[2][5]
+        self.assertNotIn(settled, (base[2][5], razer.WHITE))
+        middle = razer.glow(base, pressed, lead + 1.0, 2.0, flickers=flickers)[2][5]
+        self.assertNotIn(middle, (base[2][5], sequence[-1]))
+        self.assertEqual(razer.glow(base, pressed, lead + 2.0, 2.0, flickers=flickers)[2][5], base[2][5])
+        self.assertEqual((pressed, flickers), ({}, {}))
+
+    def test_glitch_flicker_speed_follows_the_delay(self):
+        self.assertAlmostEqual(razer.glitch_step(1.5), 2 / razer.FPS)
+        self.assertLess(razer.glitch_step(1.0), razer.glitch_step(5.0))
+        self.assertAlmostEqual(razer.glitch_step(5.0) / razer.glitch_step(1.0), 5.0)
+        base = razer.base_solid(4)
+        sequence = razer.glitch_sequence(random.Random(11))
+        t = 1.5 * razer.glitch_step(1.0)   # second colour on a short delay, still the first on a long one
+        quick = razer.glow(base, {(1, 1): 0.0}, t, 1.0, flickers={(1, 1): sequence})[1][1]
+        slow = razer.glow(base, {(1, 1): 0.0}, t, 5.0, flickers={(1, 1): sequence})[1][1]
+        self.assertEqual((quick, slow), (sequence[1], sequence[0]))
+
+    def test_glow_without_glitch_is_still_white(self):
+        base = razer.base_wave(0.3)
+        self.assertEqual(razer.glow(base, {(2, 5): 0.0}, razer.ATTACK, flickers={})[2][5], razer.WHITE)
+
     def test_map_stays_on_the_matrix(self):
         for r, c in razer.MAP.values():
             self.assertTrue(0 <= r < razer.ROWS and 0 <= c < razer.COLS)
@@ -158,15 +265,74 @@ class CtlTests(unittest.TestCase):
 
     def test_next_and_prev_step_in_dial_order_and_wrap(self):
         ctl.save_state({"razer": "organic"})
-        self.assertEqual(ctl.stepped("razer", 1), "touchtype")
-        self.assertEqual(ctl.stepped("razer", -1), "wave")
-        ctl.save_state({"razer": "touchtype"})
         self.assertEqual(ctl.stepped("razer", 1), "solid")
-        self.assertEqual(ctl.stepped("razer", -1), "organic")
-        ctl.save_state({"razer": "cycle"})
+        self.assertEqual(ctl.stepped("razer", -1), "wave")
+        ctl.save_state({"razer": "solid"})
         self.assertEqual(ctl.stepped("razer", 1), "random")
+        self.assertEqual(ctl.stepped("razer", -1), "organic")
+        for legacy in ("touchtype", "cycle"):
+            ctl.save_state({"razer": legacy})
+            self.assertEqual((ctl.stepped("razer", 1), ctl.stepped("razer", -1)), ("random", "organic"))
         ctl.save_state({"razer": "off"})
-        self.assertEqual((ctl.stepped("razer", 1), ctl.stepped("razer", -1)), ("touchtype", "organic"))
+        self.assertEqual((ctl.stepped("razer", 1), ctl.stepped("razer", -1)), ("solid", "organic"))
+
+    def test_full_cycle_visits_every_mode_once(self):
+        ctl.save_state({"razer": "touchtype"})
+        seen = []
+        for _ in razer.MODES:
+            mode = ctl.stepped("razer", 1)
+            seen.append(mode)
+            ctl.save_state({"razer": mode})
+        self.assertEqual(sorted(seen), sorted(razer.MODES))
+
+    def test_old_touchtype_and_solid_state_load_into_the_merged_mode(self):
+        ctl.save_state({"razer": "touchtype", "colour": 3})
+        self.assertEqual(ctl.load_state()["razer"], "solid")
+        self.assertEqual(ctl.settings()["colour"], razer.RAINBOW)
+        self.assertEqual(ctl.status()["razer"]["mode"], "solid")
+        ctl.save_state({"razer": "solid", "colour": 5})
+        self.assertEqual((ctl.load_state()["razer"], ctl.settings()["colour"]), ("solid", 5))
+        ctl.save_state({"razer": "cycle", "colour": 8})
+        self.assertEqual(ctl.settings()["colour"], 8)
+        with mock.patch.dict(os.environ, {"LIGHTSWITCH_DIRECT": ""}), mock.patch.object(ctl, "route"):
+            ctl.save_state({"razer": "wave", "colour": 2})
+            ctl.cmd_mode("touchtype", None)
+            self.assertEqual((ctl.load_state()["razer"], ctl.settings()["colour"]), ("solid", razer.RAINBOW))
+            ctl.cmd_colour("0", "razer")
+            ctl.cmd_mode("solid", None)
+            self.assertEqual(ctl.settings()["colour"], 0)
+        self.assertEqual(ctl.device_for("touchtype", None), ("razer", "solid"))
+
+    def test_saturation_setting_is_sanitised(self):
+        for stored, kept in (({}, 100.0), ({"saturation": 40}, 40.0), ({"saturation": -5}, 0.0),
+                             ({"saturation": 250}, 100.0), ({"saturation": "lots"}, 100.0),
+                             ({"saturation": None}, 100.0), ({"saturation": True}, 100.0),
+                             ({"saturation": float("nan")}, 100.0)):
+            ctl.save_state(stored)
+            self.assertEqual(ctl.settings()["saturation"], kept)
+        ctl.save_state({})
+        ctl.cmd_saturation("35")
+        self.assertEqual(ctl.settings()["saturation"], 35.0)
+        ctl.cmd_saturation("140")
+        self.assertEqual(ctl.settings()["saturation"], 100.0)
+        with self.assertRaises(SystemExit):
+            ctl.cmd_saturation("vivid")
+        self.assertEqual(ctl.status()["razer"]["saturation"], 100.0)
+
+    def test_glitch_setting_is_sanitised_and_switchable(self):
+        for stored, kept in (({}, False), ({"glitch": "yes"}, False), ({"glitch": 1}, False),
+                             ({"glitch": True}, True)):
+            ctl.save_state(stored)
+            self.assertIs(ctl.settings()["glitch"], kept)
+        ctl.save_state({})
+        ctl.cmd_glitch("on")
+        self.assertTrue(ctl.settings()["glitch"])
+        ctl.cmd_glitch("toggle")
+        self.assertFalse(ctl.settings()["glitch"])
+        ctl.cmd_glitch("toggle")
+        ctl.cmd_glitch("off")
+        self.assertFalse(ctl.load_state()["glitch"])
+        self.assertIn("glitch", ctl.status()["razer"])
 
     def test_delay_is_clamped_and_defaults(self):
         ctl.save_state({})
@@ -181,13 +347,16 @@ class CtlTests(unittest.TestCase):
         self.assertTrue(ctl.settings()["swap_command_option"])
 
     def test_colour_steps_and_wraps(self):
-        last = len(razer.PALETTE) - 1
+        last = razer.COLOURS - 1
         ctl.save_state({})
         ctl.cmd_colour("prev", "razer")
         self.assertEqual(ctl.settings()["colour"], last)
         ctl.cmd_colour("next", "razer")
         self.assertEqual(ctl.settings()["colour"], 0)
-        self.assertEqual(last, 8)
+        self.assertEqual(last, razer.DARK)
+        ctl.save_state({"colour": 8})
+        ctl.cmd_colour("next", "razer")
+        self.assertEqual(ctl.settings()["colour"], razer.RAINBOW)
         ctl.cmd_colour(str(last + 3), "razer")
         self.assertEqual(ctl.settings()["colour"], 2)
         ctl.save_state({"colour": last})
@@ -218,9 +387,9 @@ class CtlTests(unittest.TestCase):
                 mock.patch.object(ctl, "start", side_effect=start) as started:
             with self.assertRaises(RuntimeError) as failure:
                 ctl.cmd_mode("organic", None)
-        self.assertEqual([c.args[1] for c in started.call_args_list], ["organic", "touchtype"])
-        self.assertIn("kept touchtype", str(failure.exception))
-        self.assertEqual(ctl.load_state()["razer"], "touchtype")
+        self.assertEqual([c.args[1] for c in started.call_args_list], ["organic", "solid"])
+        self.assertIn("kept solid", str(failure.exception))
+        self.assertEqual(ctl.load_state()["razer"], "solid")
 
     def test_status_is_honest_when_the_mode_is_not_running(self):
         ctl.save_state({"razer": "organic"})
@@ -236,6 +405,7 @@ class CtlTests(unittest.TestCase):
         s = ctl.status()["razer"]
         self.assertEqual((s["mode"], s["delay"], s["colour"]), ("solid", 2.5, 5))
         self.assertEqual(s["palette"][0], "#ff0000")
+        self.assertEqual(s["colours"], razer.COLOURS)
         self.assertFalse(s["running"])
         self.assertEqual(s["modes"], list(DRIVERS["razer"].MODES))
 

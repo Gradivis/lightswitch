@@ -15,22 +15,35 @@ driver layer is pluggable, so other LED devices can be added.
 
 ## Features
 
-- **Five modes** on the Razer BlackWidow Elite:
+- **Four modes** on the Razer BlackWidow Elite:
 
   | Mode | What it does |
   |---|---|
-  | Touch type (`touchtype`) | Static 45-degree rainbow in 3-key bands; each key press glows white and fades back |
-  | Solid colour (`solid`) | The whole board one colour (red, orange, yellow, green, cyan, blue, purple, magenta or white) with the same key-press glow: white, or red on the white board |
-  | Random (`random`) | Static rainbow; random keys glow |
-  | Wave (`wave`) | Moving diagonal rainbow |
-  | Organic (`organic`) | Shifting organic-shape rainbow |
+  | Touch type (`solid`) | A still base you choose, with each key press glowing and fading back: one solid colour (red, orange, yellow, green, cyan, blue, purple, magenta or white), the 45-degree rainbow in 3-key bands, or dark (every key off). The glow is white, or red on the white board |
+  | Random (`random`) | Static rainbow; random keys glow, and so does each key pressed |
+  | Wave (`wave`) | Moving diagonal rainbow with the key-press glow |
+  | Organic (`organic`) | Shifting organic-shape rainbow with the key-press glow |
+
+  Every key with an LED glows on press, including modifiers, the function row (sent as media and
+  brightness keys) and Menu. The left Alt key always rests teal in every mode.
+
+  Touch type and Solid colour used to be two modes. The old names still work: `touchtype` (from the command
+  line, `lightswitch://mode/touchtype` or an old `state.json`) is Touch type on the rainbow base, and `solid` and
+  `cycle` are Touch type keeping the colour you had.
 
 - **Click wheel**: drag round the ring or scroll to move the highlight, click the centre (or a mode's name) to apply.
   The ring glows in the active mode's colours.
-- **Glow delay**: how long a pressed key takes to fade back, 1 to 5 seconds. In Touch type the wheel's centre is
-  a vertical slider (drag or scroll; up is longer); both glow modes also get a slider under the wheel.
-  Changes apply live, with no restart or flicker.
-- **Solid colours**: in Solid colour the wheel's centre is a lightbulb lit in the current colour; each click steps to the next colour.
+- **Colours**: in Touch type the wheel's centre is a lightbulb lit in the current base (white for the rainbow, grey
+  for dark); each click steps to the next, through the nine colours, then the rainbow, then dark.
+- **Sliders** under the wheel, applied live with no restart or flicker:
+  - FADE: how long a pressed key takes to fade back, 1 to 5 seconds (not in Random, whose glow has a fixed fade).
+    With Glitch on it also sets how fast the flicker steps: short is rapid, long is slower.
+  - COLOUR: saturation of every mode's colours, 0 to 100% (default 100%). 0% turns the colours white;
+    the teal Alt key stays teal.
+- **Glitch**: an on/off switch (the GLITCH pill on the keyboard page, or `lightswitch-ctl glitch on|off|toggle`)
+  that works in every mode. With it on, a pressed key flickers through neon colours (hot magenta, electric cyan,
+  acid green, with one quick violet flash), then fades back to its resting colour over the FADE time. Off, the
+  normal white (or red) glow is back.
 - **One page per device**: the keyboard is page one. With Home Assistant set up (below), each light is a further
   page: arrows either side of the wheel, or the left and right keys, turn the page, and the header names the device.
   A light's page has the same wheel: its modes as the chips, a lightbulb in the centre lit in the light's colour
@@ -171,13 +184,16 @@ The app ships `lightswitch-ctl` at `/Applications/LightSwitch.app/Contents/Resou
 (symlink it onto your PATH if you like); `bin/lightswitch-ctl` in the repo works too.
 
 ```
-lightswitch-ctl mode touchtype|solid|random|wave|organic   stop the running mode, start this one
+lightswitch-ctl mode solid|random|wave|organic             stop the running mode, start this one
+                                                           (touchtype: solid on the rainbow base; cycle = solid)
 lightswitch-ctl off                                        stop every mode, turn the lights off
 lightswitch-ctl status [--json]                            last mode, delay, colour, and whether it is running
 lightswitch-ctl restore                                    start the last mode again (the app does this at launch and wake)
 lightswitch-ctl next | prev                                step through the modes in wheel order (wraps round)
 lightswitch-ctl delay <seconds>                            glow fade time, clamped to 1..5
-lightswitch-ctl colour next | prev | <index>               solid colour 0..8 in the order above (wraps round; 8 is white)
+lightswitch-ctl colour next | prev | <index>               Touch type base 0..10 in the order above (wraps round; 8 white, 9 rainbow, 10 dark)
+lightswitch-ctl saturation <0..100>                        colour strength of every mode, in percent
+lightswitch-ctl glitch on | off | toggle                   neon flicker on key press, in every mode
 
 lightswitch-ctl lights [--json]                            Home Assistant lights, their ids and live modes
 lightswitch-ctl mode solid|warm|daylight|night|on --device ha:<entity>   set one light
@@ -189,13 +205,13 @@ lightswitch-ctl brightness <1..100> --device ha:<entity>   its brightness in per
 Only LightSwitch.app ever starts a mode, because opening the keyboard needs the app's Input Monitoring grant. Run from
 anywhere else (a terminal, Karabiner, a script), `mode`, `next`, `prev`, `off` and `restore` save the new state and
 ask the app to apply it (`open -g -a LightSwitch.app lightswitch://restore`), launching the app if it is not
-running. `delay` and `colour` reach the running mode directly. If a new mode fails to start, the previous one is
+running. `delay`, `colour`, `saturation` and `glitch` reach the running mode directly. If a new mode fails to start, the previous one is
 started again, and `status` and the menu say what failed instead of showing a mode that isn't running.
 
 The app also answers `lightswitch://next`, `prev`, `restore`, `off` and `mode/<name>` (for example
 `open -g -a /Applications/LightSwitch.app lightswitch://mode/wave`).
 
-State lives in `~/Library/Application Support/LightSwitch/`: `state.json` (last mode per device, `delay`, `colour`),
+State lives in `~/Library/Application Support/LightSwitch/`: `state.json` (last mode per device, `delay`, `colour`, `saturation`, `glitch`),
 `run/`, `logs/`, the `venv/` and the optional `ha.json` (Home Assistant lights keep their own state, so they are
 never in `state.json`). Every change posts the Darwin notification `lightswitch.state-changed`, so the
 menu follows changes made from a terminal.

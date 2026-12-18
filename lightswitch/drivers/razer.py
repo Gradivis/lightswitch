@@ -5,15 +5,22 @@ is per model; CRC is the XOR of bytes 2..87. Only the BlackWidow Elite (PID 0x02
 id 0x3F, 6 rows x 22 columns) is tested. LIGHTSWITCH_RAZER_PID (e.g. 0x0228) picks a model by hand.
 
 Modes (base layer + overlay):
-    touchtype  static 45-degree rainbow in 3-key bands; each key press glows white and fades over `delay` s
-    solid      the whole board one colour from PALETTE (settings["colour"]), key-press glow on top
-               (white glow, or red on the white base so it still shows)
-    random     static rainbow; random keys glow (fixed 1.5 s fade)
-    wave       moving diagonal rainbow
-    organic    shifting organic-shape rainbow
-The key-press glow reads keycodes from the keytap helper (macOS virtual keycodes, i.e. AFTER Karabiner).
-Settings ({"delay": seconds, "colour": index, "swap_command_option": bool}) come from the `settings`
-callable; SIGUSR1 means they changed.
+    solid      "Touch type" on the wheel: a still base chosen by settings["colour"] (COLOURS options: the
+               PALETTE colours, then RAINBOW, the 45-degree rainbow in 3-key bands that was the old touchtype
+               mode, then DARK, every key off); each key press glows and fades over `delay` s (white, or red
+               on the white base so it still shows)
+    random     static rainbow; random keys glow (fixed 1.5 s fade), and so does each key pressed
+    wave       moving diagonal rainbow, key-press glow on top
+    organic    shifting organic-shape rainbow, key-press glow on top
+The old names `touchtype` and `cycle` still work: `touchtype` is solid on the RAINBOW base (PRESET_COLOURS).
+settings["saturation"] (0 to 100) scales the base's saturation in every mode; 0 turns colours white.
+In every mode the left Alt key rests teal (TEAL_KEY) and glows white on press like any other key.
+With the "glitch" setting on, a pressed key instead flickers through neon colours (GLITCH_STEPS steps, each
+`delay` / GLITCH_RATE s, one of them violet), then fades from the last of them back to its base over `delay`.
+The key-press glow reads keycodes from the keytap helper (macOS virtual keycodes, i.e. AFTER Karabiner,
+plus modifier presses and SYSDEFINED + NX_KEYTYPE_* for media and brightness events).
+Settings ({"delay": seconds, "colour": index, "swap_command_option": bool, "glitch": bool,
+"saturation": percent}) come from the `settings` callable; SIGUSR1 means they changed.
 """
 import colorsys
 from dataclasses import dataclass
@@ -27,8 +34,8 @@ import sys
 import time
 
 NAME = "razer"
-MODES = ("touchtype", "solid", "random", "wave", "organic")
-ALIASES = {"cycle": "solid"}
+MODES = ("solid", "random", "wave", "organic")
+ALIASES = {"cycle": "solid", "touchtype": "solid"}
 
 VID = 0x1532
 WIDTH = 3
@@ -40,9 +47,23 @@ WHITE, RED = (255, 255, 255), (255, 0, 0)
 # Solid colours: eight hues at full saturation and brightness, then white (appended last so older indices hold).
 PALETTE = tuple(tuple(int(x * 255) for x in colorsys.hsv_to_rgb(h / 360, 1.0, 1.0))
                 for h in (0, 30, 60, 120, 180, 240, 270, 300)) + (WHITE,)
+# Base choices beyond the palette, in colour-index order after it.
+RAINBOW, DARK = len(PALETTE), len(PALETTE) + 1
+COLOURS = len(PALETTE) + 2
+# Old mode names that also pick a base colour.
+PRESET_COLOURS = {"touchtype": RAINBOW}
 
-PRESETS = {"touchtype": ("static", "flash"), "solid": ("solid", "flash"), "random": ("static", "random"),
-           "wave": ("wave", "none"), "organic": ("organic", "none")}
+# Every mode glows the key pressed: "flash" fades over the delay setting, "random" also lights random keys.
+PRESETS = {"solid": ("solid", "flash"), "random": ("static", "random"),
+           "wave": ("wave", "flash"), "organic": ("organic", "flash")}
+
+# Glitch glow: hot magenta, electric cyan, acid green, with one quick violet flash in every sequence.
+NEON = ((255, 20, 147), (0, 240, 255), (57, 255, 20))
+VIOLET = (148, 0, 255)
+GLITCH = NEON + (VIOLET,)
+GLITCH_STEPS = 6
+# Each colour holds delay / GLITCH_RATE s: two frames at the default 1.5 s delay, slower as the delay grows.
+GLITCH_RATE = 22.5
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 KEYTAP = os.environ.get("LIGHTSWITCH_KEYTAP", os.path.join(ROOT, "bin", "keytap"))
@@ -85,6 +106,26 @@ put(5, 1, 59); put(5, 2, 55); put(5, 3, 58); put(5, 7, 49)
 put(5, 11, 54, 61); put(5, 12, 63); put(5, 14, 62)
 put(5, 15, 123); put(5, 16, 125); put(5, 17, 124)
 put(5, 19, 82); put(5, 20, 65)
+put(5, 13, 110)   # Menu (PC Application key)
+# Karabiner swaps ` and non-US backslash on the Elite, and its ISO virtual keyboard swaps 10 and 50 again.
+put(1, 1, 10)
+# With standard function keys off, F-keys reach keytap as Apple's own function codes or as
+# system-defined media/brightness events (SYSDEFINED + NX_KEYTYPE_*). The Elite's dedicated media keys
+# send the same events, so they light F7 to F10.
+SYSDEFINED = 1000
+put(0, 3, SYSDEFINED + 3, 145); put(0, 4, SYSDEFINED + 2, 144)          # brightness down, up
+put(0, 5, 160); put(0, 6, 131, 177)                                     # Mission Control; Launchpad, Spotlight
+put(0, 7, SYSDEFINED + 22, 176); put(0, 8, SYSDEFINED + 21, 178)        # illumination down/dictation; up/Do Not Disturb
+put(0, 9, SYSDEFINED + 20, SYSDEFINED + 18); put(0, 10, SYSDEFINED + 16)  # rewind/previous; play
+put(0, 11, SYSDEFINED + 19, SYSDEFINED + 17); put(0, 12, SYSDEFINED + 7)  # fast/next; mute
+put(0, 13, SYSDEFINED + 1); put(0, 14, SYSDEFINED + 0)                  # volume down, up
+
+# The physical left Alt key (row 5, col 3) always rests teal, whatever the mode.
+TEAL = (0, 180, 170)
+TEAL_KEY = (5, 3)
+# The Elite's Win key (row 5, col 2) shows pure white as teal, so where a base is white it gets this instead.
+WIN_KEY = (5, 2)
+WIN_WHITE = (255, 255, 150)
 
 
 @dataclass(frozen=True)
@@ -152,7 +193,24 @@ def base_static(width=WIDTH, device=ELITE):
 
 
 def base_solid(index, device=ELITE):
-    return [[PALETTE[index % len(PALETTE)]] * device.cols for _ in range(device.rows)]
+    """The still base for colour `index` (wraps): a PALETTE colour, the RAINBOW bands or DARK."""
+    index %= COLOURS
+    if index == RAINBOW:
+        return base_static(device=device)
+    colour = (0, 0, 0) if index == DARK else PALETTE[index]
+    return [[colour] * device.cols for _ in range(device.rows)]
+
+
+def saturated(base, percent):
+    """The frame with every colour's saturation scaled to `percent` (100 leaves it as it is, 0 turns it white)."""
+    if percent >= 100:
+        return base
+    scale = max(0.0, percent) / 100
+
+    def one(rgb):
+        h, s, v = colorsys.rgb_to_hsv(*(x / 255 for x in rgb))
+        return tuple(round(x * 255) for x in colorsys.hsv_to_rgb(h, s * scale, v))
+    return [[one(rgb) for rgb in row] for row in base]
 
 
 def base_wave(t, device=ELITE):
@@ -177,17 +235,58 @@ def flash_colour(base_colour):
     return RED if base_colour == WHITE else WHITE
 
 
-def glow(base, pressed, now, fade=FADE, flash=WHITE):
-    """Base frame with each pressed key blended towards `flash`; drops keys whose glow has finished."""
+def anchored(base, device=ELITE):
+    """The base frame with the teal key set, so it rests teal under every mode."""
+    r, c = TEAL_KEY
+    if r < device.rows and c < device.cols:
+        base = [row[:] for row in base]
+        base[r][c] = TEAL
+        wr, wc = WIN_KEY
+        if base[wr][wc] == WHITE:
+            base[wr][wc] = WIN_WHITE
+    return base
+
+
+def glitch_sequence(rng, steps=GLITCH_STEPS):
+    """The colours one glitch press steps through: NEON colours drawn by `rng`, never the same twice running,
+    with one violet flash at a random place before the last."""
+    sequence = []
+    for _ in range(steps):
+        sequence.append(rng.choice([c for c in NEON if not sequence or c != sequence[-1]]))
+    sequence[rng.randrange(steps - 1)] = VIOLET
+    return sequence
+
+
+def glitch_step(fade):
+    """How long each glitch colour holds: shorter delay, faster flicker."""
+    return fade / GLITCH_RATE
+
+
+def glow(base, pressed, now, fade=FADE, flash=None, flickers=None):
+    """Base frame with each pressed key blended towards `flash` (by default flash_colour of that key's
+    base); drops keys whose glow has finished. A key with a glitch sequence in `flickers` shows each of its
+    colours for glitch_step(fade) s, then fades from the last one back to its base over `fade`."""
     frame = [row[:] for row in base]
+    flickers = {} if flickers is None else flickers
+    step = glitch_step(fade)
     for pos, t0 in list(pressed.items()):
         age = now - t0
-        if age >= fade + ATTACK:
+        sequence = flickers.get(pos)
+        lead = len(sequence) * step if sequence else ATTACK
+        if age >= fade + lead:
             del pressed[pos]
+            flickers.pop(pos, None)
             continue
-        w = age / ATTACK if age < ATTACK else 1.0 - (age - ATTACK) / fade
         r, c = pos
-        frame[r][c] = tuple(int(b + (f - b) * w) for b, f in zip(base[r][c], flash))
+        if sequence:
+            if age < lead:
+                frame[r][c] = sequence[min(int(age / step), len(sequence) - 1)]
+                continue
+            w, target = 1.0 - (age - lead) / fade, sequence[-1]
+        else:
+            w = age / ATTACK if age < ATTACK else 1.0 - (age - ATTACK) / fade
+            target = flash or flash_colour(base[r][c])
+        frame[r][c] = tuple(int(b + (f - b) * w) for b, f in zip(base[r][c], target))
     return frame
 
 
@@ -279,8 +378,9 @@ def probe():
     print("Sent brightness 255.")
 
 
-def run(mode, settings=lambda: {"delay": FADE, "colour": 0}):
+def run(mode, settings=lambda: {"delay": FADE, "colour": 0}, rng=None):
     base_kind, overlay = PRESETS[ALIASES.get(mode, mode)]
+    rng = rng or random.Random()
     # SIGUSR1 (settings changed) wakes the select below through this pipe, so a change shows at once.
     wake, wake_w = os.pipe()
     os.set_blocking(wake_w, False)
@@ -292,15 +392,17 @@ def run(mode, settings=lambda: {"delay": FADE, "colour": 0}):
     set_brightness(dev, 255, device)
     static = base_static(device=device)
 
+    def framed(base):
+        return anchored(saturated(base, current.get("saturation", 100)), device)
+
     def still():
-        return base_solid(current["colour"], device) if base_kind == "solid" else static
+        return framed(base_solid(current["colour"], device) if base_kind == "solid" else static)
 
     send_frame(dev, still(), True, device)
 
-    tap = None
-    if overlay == "flash":
-        tap = subprocess.Popen([KEYTAP], stdout=subprocess.PIPE, text=True, bufsize=1)
+    tap = subprocess.Popen([KEYTAP], stdout=subprocess.PIPE, text=True, bufsize=1)
     pressed = {}   # (row, col) -> start time
+    flickers = {}  # (row, col) -> glitch colour sequence, for presses made with glitch on
     animated = base_kind in BASES
     next_random = 0.0
     t_start = time.monotonic()
@@ -309,13 +411,13 @@ def run(mode, settings=lambda: {"delay": FADE, "colour": 0}):
         while True:
             now = time.monotonic()
             timeout = 1.0 / FPS if (animated or pressed or overlay == "random") else 1.0
-            ready, _, _ = select.select([wake] + ([tap.stdout] if tap else []), [], [], timeout)
+            ready, _, _ = select.select([wake, tap.stdout], [], [], timeout)
             now = time.monotonic()
             if wake in ready:
                 os.read(wake, 64)
                 current = settings()
                 last_sent_static = False
-            if tap and tap.stdout in ready:
+            if tap.stdout in ready:
                 line = tap.stdout.readline()
                 if not line:
                     sys.exit("keytap exited (Input Monitoring permission?)")
@@ -323,19 +425,22 @@ def run(mode, settings=lambda: {"delay": FADE, "colour": 0}):
                 pos = device.layout.get(SWAPPED.get(code, code) if current.get("swap_command_option") else code)
                 if pos:
                     pressed[pos] = now
+                    if current.get("glitch"):
+                        flickers[pos] = glitch_sequence(rng)
+                    else:
+                        flickers.pop(pos, None)
             if overlay == "random" and now >= next_random:
-                pressed[(random.randrange(device.rows), random.randrange(device.cols))] = now
-                next_random = now + random.uniform(0.05, 0.35)
+                spot = (rng.randrange(device.rows), rng.randrange(device.cols))
+                pressed[spot] = now
+                flickers.pop(spot, None)
+                next_random = now + rng.uniform(0.05, 0.35)
             if not animated and not pressed and last_sent_static:
                 continue
-            base = BASES[base_kind](now - t_start, device) if animated else still()
-            if overlay == "flash":
-                send_frame(dev, glow(base, pressed, now, current["delay"], flash_colour(base[0][0])), device=device)
-            else:
-                send_frame(dev, glow(base, pressed, now), device=device)
+            base = framed(BASES[base_kind](now - t_start, device)) if animated else still()
+            fade = current["delay"] if overlay == "flash" else FADE
+            send_frame(dev, glow(base, pressed, now, fade, flickers=flickers), device=device)
             last_sent_static = not pressed and not animated
     finally:
-        if tap:
-            tap.terminate()
+        tap.terminate()
         send_frame(dev, still(), device=device)
         dev.close()

@@ -11,8 +11,11 @@ struct Mode: Identifiable, Equatable {
 
     enum Motion { case still, turn, solid }
 
-    /// Modes with the key-press glow, whose fade is the shared delay setting.
-    var glows: Bool { id == "touchtype" || id == "solid" }
+    /// Modes whose key-press glow fades over the shared delay setting (Random's own glow has a fixed fade).
+    var glows: Bool { id != "random" }
+
+    /// Old mode names lightswitch-ctl still accepts (`touchtype` is Touch type on the rainbow base).
+    static let legacy = ["touchtype", "cycle"]
 
     static let rainbow = stride(from: 0.0, through: 1.0, by: 0.05).map { Color(hue: $0, saturation: 1, brightness: 1) }
 
@@ -26,8 +29,7 @@ struct Mode: Identifiable, Equatable {
     }()
 
     static let all = [
-        Mode(id: "touchtype", label: "Touch type", colours: bands, motion: .still),
-        Mode(id: "solid", label: "Solid colour", colours: Gradient(colors: []), motion: .solid),
+        Mode(id: "solid", label: "Touch type", colours: bands, motion: .solid),
         Mode(id: "random", label: "Random", colours: Gradient(colors: rainbow.enumerated().map { $0.offset % 4 == 2 ? .white : $0.element }),
              motion: .still),
         Mode(id: "wave", label: "Wave", colours: Gradient(colors: rainbow), motion: .turn),

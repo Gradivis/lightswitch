@@ -36,7 +36,9 @@ enum Ctl {
         let argument = url.pathComponents.dropFirst().first
         switch command {
         case "next", "prev", "restore", "off": return argument == nil ? [command] : nil
-        case "mode": return argument.flatMap { name in Mode.all.contains { $0.id == name } ? ["mode", name] : nil }
+        case "mode": return argument.flatMap { name in
+            Mode.all.contains { $0.id == name } || Mode.legacy.contains(name) ? ["mode", name] : nil
+        }
         default: return nil
         }
     }
@@ -90,12 +92,22 @@ enum Ctl {
         var delay = 1.5
         var colour = 0
         var palette: [String] = []
+        /// Base choices: the palette's colours, then the rainbow, then dark.
+        var colours = 0
+        var glitch = false
+        var saturation = 100.0
         var running = false
         /// The mode's last log line when it should be running but is not.
         var error: String?
 
+        private var choice: Int { colours > 0 ? colour % colours : colour }
+        var isRainbow: Bool { !palette.isEmpty && choice == palette.count }
+        var isDark: Bool { !palette.isEmpty && choice > palette.count }
+
+        /// The bulb's colour: the solid colour, white for the rainbow, grey for dark.
         var solidColour: Color {
-            palette.isEmpty ? Theme.mute : Color(hexString: palette[colour % palette.count])
+            if palette.isEmpty || isDark { return Theme.mute }
+            return isRainbow ? Theme.ink : Color(hexString: palette[choice])
         }
     }
 

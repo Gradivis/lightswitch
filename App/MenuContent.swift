@@ -12,6 +12,8 @@ struct MenuContent: View {
     @State private var selected = 0
     @State private var delay = 1.5
     @State private var delayCommit: Task<Void, Never>?
+    @State private var saturation = 100.0
+    @State private var saturationCommit: Task<Void, Never>?
     @State private var error: String?
     @State private var busy = false
     @State private var canReadKeys = Self.hasInputMonitoring
@@ -34,6 +36,7 @@ struct MenuContent: View {
         if let preview {
             _status = State(initialValue: preview)
             _delay = State(initialValue: preview.delay)
+            _saturation = State(initialValue: preview.saturation)
             _selected = State(initialValue: Mode.all.firstIndex { $0.id == preview.mode } ?? 0)
         }
         if let lights {
@@ -144,13 +147,15 @@ struct MenuContent: View {
 
     private var razerWheel: some View {
         ClickWheel(modes: Mode.all, selected: $selected, active: status.mode, solidColour: status.solidColour,
-                   delay: $delay, commitDelay: commitDelay, nextColour: nextColour) { set(Mode.all[$0].id) }
+                   solidRing: status.isRainbow ? AnyShapeStyle(AngularGradient(gradient: Mode.bands, center: .center)) : nil,
+                   nextColour: nextColour) { set(Mode.all[$0].id) }
             .disabled(busy)
             .scanlineFlicker(active: activeMode != nil && notRunning == nil, in: Circle())
     }
 
     @ViewBuilder private var razerControls: some View {
         if activeMode?.glows == true { delaySlider }
+        if activeMode != nil { saturationSlider }
         // Opening the keyboard's control interface (a mouse-usage HID collection) needs Input Monitoring,
         // so every mode does, not only the key glow.
         if !canReadKeys && !preview {
@@ -167,17 +172,59 @@ struct MenuContent: View {
             pill(status.mode == "off" ? "OFF" : "TURN OFF", lit: status.mode == "off") { set("off") }
                 .disabled(busy)
             Spacer()
+            Button(action: toggleGlitch) { PillLabel(title: "GLITCH", lit: status.glitch, dot: status.glitch, size: 11) }
+                .buttonStyle(.plain)
+                .help(status.glitch ? "Key presses flicker in neon colours: click to turn off"
+                                    : "Make key presses flicker in neon colours (FADE sets the speed)")
+            Spacer()
             pill("QUIT", lit: false) { NSApplication.shared.terminate(nil) }
         }
     }
 
-    /// The shared glow delay, compact, under the dial.
+    private func toggleGlitch() {
+        guard !preview else { return }
+        status.glitch.toggle()
+        let on = status.glitch
+        Task { _ = await Ctl.run("glitch", on ? "on" : "off") }
+    }
+
+    /// The shared glow delay, compact, under the dial. With Glitch on it also sets how fast the flicker steps.
     private var delaySlider: some View {
         HStack(spacing: 10) {
-            Text("FADE").font(.system(size: 10, weight: .semibold)).tracking(1.2).foregroundStyle(Theme.ink)
-            DelayTrack(delay: $delay, vertical: false, length: 207, commit: commitDelay)
+            sliderLabel("FADE")
+            DelayTrack(delay: $delay, vertical: false, length: 190, commit: commitDelay)
             Text(String(format: "%.1f s", delay)).font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.ink)
                 .frame(width: 41, alignment: .trailing)
+        }
+        .help(status.glitch ? "How long a pressed key glows, and how fast the glitch flickers" : "How long a pressed key glows")
+    }
+
+    /// How strong every mode's colours are: 100% as designed, 0% white.
+    private var saturationSlider: some View {
+        HStack(spacing: 10) {
+            sliderLabel("COLOUR")
+            DelayTrack(delay: $saturation, vertical: false, length: 190, range: 0...100, step: 5, commit: commitSaturation)
+            Text("\(Int(saturation))%").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.ink)
+                .frame(width: 41, alignment: .trailing)
+        }
+        .help("Colour saturation: 100% full colour, 0% white")
+    }
+
+    private func sliderLabel(_ text: String) -> some View {
+        Text(text).font(.system(size: 10, weight: .semibold)).tracking(1.2).foregroundStyle(Theme.ink)
+            .frame(width: 52, alignment: .leading)
+    }
+
+    /// Sends the saturation once dragging settles, as the delay does.
+    private func commitSaturation() {
+        guard !preview else { return }
+        saturationCommit?.cancel()
+        let value = Int(saturation)
+        saturationCommit = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            _ = await Ctl.run("saturation", String(value))
+            saturationCommit = nil
         }
     }
 
@@ -201,8 +248,7 @@ struct MenuContent: View {
     private var lightWheel: some View {
         let modes = Self.lightModes(light)
         return ClickWheel(modes: modes, selected: $lightSelected, active: light?.mode ?? "off",
-                          solidColour: light?.liveColour ?? Theme.mute, delay: $delay, commitDelay: {},
-                          nextColour: nextLightColour, lightCentre: true, turnOff: { setLight("off") }) { setLight(modes[$0].id) }
+                          solidColour: light?.liveColour ?? Theme.mute, nextColour: nextLightColour, lightCentre: true, turnOff: { setLight("off") }) { setLight(modes[$0].id) }
             .disabled(lightBusy || !lightUsable)
             .scanlineFlicker(active: lightUsable && !lightOff, in: Circle())
             .id(pager.current)
@@ -289,6 +335,7 @@ struct MenuContent: View {
     private func refresh() async {
         status = await Ctl.status()
         if delayCommit == nil { delay = status.delay }
+        if saturationCommit == nil { saturation = status.saturation }
         canReadKeys = Self.hasInputMonitoring
         if let index = Mode.all.firstIndex(where: { $0.id == status.mode }) { selected = index }
     }
@@ -318,8 +365,8 @@ struct MenuContent: View {
     }
 
     private func nextColour() {
-        guard !preview, !status.palette.isEmpty else { return }
-        status.colour = (status.colour + 1) % status.palette.count
+        guard !preview, status.colours > 0 else { return }
+        status.colour = (status.colour + 1) % status.colours
         Task { _ = await Ctl.run("colour", "next") }
     }
 

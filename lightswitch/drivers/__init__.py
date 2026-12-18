@@ -7,7 +7,9 @@
                                 SIGUSR1 means they changed, so call it again
     off() -> None               turns the device's lights off (raise if the device is absent)
 
-Optional: ALIASES (old mode name -> current one), PALETTE (RGB tuples the `colour` setting indexes).
+Optional: ALIASES (old mode name -> current one), PALETTE (RGB tuples the `colour` setting indexes),
+COLOURS (how many `colour` choices there are, when more than PALETTE), PRESET_COLOURS (old mode name ->
+the colour index it also picks; state.json is read through it).
 
 A live driver (LIVE = True, such as homeassistant) drives devices that keep their own state, so it has no mode
 process and nothing in state.json; restore and a plain `off` leave it alone. Its devices are `<NAME>:<id>`, and it

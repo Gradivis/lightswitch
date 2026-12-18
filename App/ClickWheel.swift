@@ -2,15 +2,15 @@ import AppKit
 import SwiftUI
 
 /// iPod-style click wheel: drag round the ring or scroll to move the highlight, click the centre (or a label) to apply.
-/// The ring glows in the active mode's colours. While a glow mode is on, its centre becomes that mode's control:
-/// Touch type a vertical slider for the glow delay, Solid colour a button stepping through the palette.
+/// The ring glows in the active mode's colours. While Touch type is on, its centre is a bulb that steps through
+/// its bases (the solid colours, the rainbow, dark).
 struct ClickWheel: View {
     let modes: [Mode]
     @Binding var selected: Int
     let active: String
     let solidColour: Color
-    @Binding var delay: Double
-    let commitDelay: () -> Void
+    /// The ring for a `.solid` mode when it is not one colour (Touch type's rainbow base).
+    var solidRing: AnyShapeStyle?
     let nextColour: () -> Void
     /// A light's page: the centre is always the bulb, lit in the light's colour (Solid colour steps the colour,
     /// another active mode turns the light off, a highlighted mode not yet on sets it).
@@ -22,7 +22,6 @@ struct ClickWheel: View {
     private let hub: CGFloat = 106
     @State private var scrollMonitor: Any?
     @State private var scrollTravel: CGFloat = 0
-    @State private var overCentre = false
 
     private var activeMode: Mode? { modes.first { $0.id == active } }
     private var centreMode: String? { modes[selected].id == active ? active : nil }
@@ -33,7 +32,7 @@ struct ClickWheel: View {
                 glow(at: context.date.timeIntervalSinceReferenceDate)
                 Circle().fill(Theme.glassRaised).padding(4)
                 ForEach(modes.indices, id: \.self) { label($0) }
-                centre.onHover { overCentre = $0 }
+                centre
             }
         }
         .frame(width: size, height: size)
@@ -47,7 +46,7 @@ struct ClickWheel: View {
     @ViewBuilder private func glow(at t: TimeInterval) -> some View {
         if let mode = activeMode {
             let style: AnyShapeStyle = switch mode.motion {
-            case .solid: AnyShapeStyle(solidColour)
+            case .solid: solidRing ?? AnyShapeStyle(solidColour)
             case .turn: AnyShapeStyle(AngularGradient(gradient: mode.colours, center: .center, angle: .degrees((t * 24).truncatingRemainder(dividingBy: 360))))
             case .still: AnyShapeStyle(AngularGradient(gradient: mode.colours, center: .center))
             }
@@ -77,11 +76,7 @@ struct ClickWheel: View {
 
     @ViewBuilder private var centre: some View {
         Group {
-            switch centreMode {
-            case "touchtype": delaySlider
-            case "solid": colourButton
-            default: if lightCentre { lightButton } else { applyButton }
-            }
+            if centreMode == "solid" { colourButton } else if lightCentre { lightButton } else { applyButton }
         }
         .frame(width: hub, height: hub)
         .background(Theme.glassPanel, in: Circle())
@@ -103,18 +98,9 @@ struct ClickWheel: View {
         .buttonStyle(.plain)
     }
 
-    /// Up is longer: drag on the track (or scroll over the centre) sets how long a pressed key takes to fade back.
-    private var delaySlider: some View {
-        VStack(spacing: 4) {
-            Text(String(format: "%.1f s", delay)).font(.system(size: 14, weight: .semibold).monospacedDigit()).foregroundStyle(Theme.ink)
-            DelayTrack(delay: $delay, vertical: true, length: 51, commit: commitDelay)
-            Text("FADE").font(.system(size: 9, weight: .semibold)).tracking(1.1).foregroundStyle(Theme.ink)
-        }
-        .help("How long a pressed key glows")
-    }
-
     private var colourButton: some View {
-        bulbButton(colour: solidColour, caption: "NEXT\nCOLOUR", help: "Step to the next solid colour", action: nextColour)
+        bulbButton(colour: solidColour, caption: "NEXT\nCOLOUR", help: "Step to the next colour (solid colours, rainbow, dark)",
+                   action: nextColour)
     }
 
     private var lightButton: some View {
@@ -159,7 +145,7 @@ struct ClickWheel: View {
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
-    /// Scrolling over the Touch type slider changes the delay; anywhere else it turns the wheel.
+    /// Scrolling turns the wheel.
     private func watchScroll() {
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
             let delta = event.scrollingDeltaY - event.scrollingDeltaX
@@ -167,12 +153,7 @@ struct ClickWheel: View {
             guard abs(scrollTravel) >= 24 else { return event }
             let up = scrollTravel > 0
             scrollTravel = 0
-            if overCentre && modes[selected].id == "touchtype" && active == "touchtype" {
-                DelayTrack.nudge(&delay, to: delay + (up ? 0.5 : -0.5))
-                commitDelay()
-            } else {
-                step(to: (selected + (up ? -1 : 1) + modes.count) % modes.count)
-            }
+            step(to: (selected + (up ? -1 : 1) + modes.count) % modes.count)
             return event
         }
     }
